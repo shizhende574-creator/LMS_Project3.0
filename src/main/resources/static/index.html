@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>LMS 图书馆 (Vue3 Pro版)</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+
+    <style>
+        /* CSS 样式优化 */
+        body { background: #f4f6f8; font-family: 'Helvetica Neue', sans-serif; display: flex; justify-content: center; padding-top: 40px; }
+        #app { width: 900px; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
+
+        h1, h2 { text-align: center; color: #333; }
+        .input-group { margin-bottom: 15px; }
+        input { width: 100%; padding: 12px; margin-top: 5px; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; transition: 0.3s; }
+        input:focus { border-color: #42b983; outline: none; }
+
+        button { width: 100%; padding: 12px; background: #42b983; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: bold; transition: 0.3s; }
+        button:hover { background: #3aa876; }
+        button.secondary { background: #6c757d; margin-top: 10px; }
+        button.danger { background: #ff4d4f; width: auto; padding: 6px 12px; font-size: 14px; }
+        button.action-btn { width: auto; padding: 6px 12px; font-size: 14px; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th { background: #fafafa; padding: 12px; text-align: left; color: #666; font-weight: 600; }
+        td { padding: 12px; border-bottom: 1px solid #eee; color: #444; }
+
+        .tag { padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+        .tag-green { background: #e6fffa; color: #00bfa5; }
+        .tag-red { background: #fff5f5; color: #ff4d4f; }
+
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 2px solid #f0f0f0; }
+        .user-info { font-size: 14px; color: #666; }
+        .link-text { color: #42b983; cursor: pointer; text-align: center; display: block; margin-top: 15px; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <div v-if="!user">
+        <h2>{{ isRegister ? '🚀 注册新用户' : '👋 欢迎回来' }}</h2>
+
+        <div class="input-group">
+            <input type="text" v-model="form.username" placeholder="请输入用户名">
+        </div>
+        <div class="input-group">
+            <input type="password" v-model="form.password" placeholder="请输入密码">
+        </div>
+
+        <button @click="handleAuth">{{ isRegister ? '注 册' : '登 录' }}</button>
+
+        <span class="link-text" @click="toggleMode">
+            {{ isRegister ? '已有账号？去登录' : '没有账号？去注册' }}
+        </span>
+    </div>
+
+    <div v-else>
+        <div class="input-group" style="display: flex; gap: 10px; margin-bottom: 20px;">
+            <input type="text"
+                   v-model="searchQuery"
+                   @keyup.enter="handleSearch"
+                   placeholder="🔍 搜索书名或作者 (按回车搜索)..."
+                   style="margin-top:0;">
+
+            <button @click="handleSearch" style="width: 100px; margin-top:0;">搜 索</button>
+            <button class="secondary" @click="resetSearch" style="width: 100px; margin-top:0;">重 置</button>
+        </div>
+
+        <div class="header">
+            <div>
+                <span style="font-size: 20px;">📚 馆藏列表</span>
+            </div>
+            <div class="user-info">
+                👤 用户: <b>{{ user.username }}</b> (ID: {{ user.id }})
+                <button class="danger" @click="logout" style="margin-left: 10px;">退出</button>
+            </div>
+        </div>
+
+        <button class="secondary" @click="loadBooks" style="width: auto; margin-bottom: 10px;">🔄 刷新列表</button>
+
+        <table>
+            <thead>
+            <tr>
+                <th>ID</th>
+                <th>书名</th>
+                <th>作者</th>
+                <th>价格</th>
+                <th>状态</th>
+                <th>操作</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr v-for="book in books" :key="book.id">
+                <td>{{ book.id }}</td>
+                <td>{{ book.title }}</td>
+                <td>{{ book.author }}</td>
+                <td>¥{{ book.price }}</td>
+                <td>
+                        <span v-if="book.borrowed" class="tag tag-red">
+                            已借出 (User: {{ book.borrowerId }})
+                        </span>
+                    <span v-else class="tag tag-green">可借阅</span>
+                </td>
+                <td>
+                    <div v-if="!book.borrowed">
+                        <button class="action-btn" @click="borrowBook(book)">借阅</button>
+                    </div>
+                    <div v-else-if="book.borrowerId === user.id">
+                        <button class="action-btn secondary" @click="returnBook(book)">归还</button>
+                    </div>
+                    <div v-else>
+                        <span style="color: #ccc; font-size: 12px;">不可用</span>
+                    </div>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    const { createApp } = Vue;
+
+    createApp({
+        data() {
+            return {
+                // 这里存放页面所有的数据
+                apiUrl: 'http://localhost:8080', // 👈 如果你是8081，请改这里！
+                user: null,         // 存放登录成功的用户信息
+                isRegister: false,  // 当前是登录还是注册模式
+                form: {             // 表单数据
+                    username: '',
+                    password: ''
+                },
+                books: [],           // 图书列表数据
+                searchQuery: ''
+            }
+        },
+        methods: {
+            // 切换 登录/注册
+            toggleMode() {
+                this.isRegister = !this.isRegister;
+                this.form = { username: '', password: '' }; // 清空表单
+            },
+
+            // 处理 登录/注册
+            handleAuth() {
+                const endpoint = this.isRegister ? '/register' : '/login';
+                // 使用 axios 发送 POST 请求
+                axios.post(this.apiUrl + endpoint, this.form)
+                    .then(res => {
+                        const msg = res.data; // 后端返回的字符串
+                        if (msg.includes("✅")) {
+                            alert(msg);
+                            if (this.isRegister) {
+                                this.toggleMode(); // 注册完去登录
+                            } else {
+                                // 解析 ID (模拟): "✅ ... (ID:5)"
+                                const idMatch = msg.match(/ID:(\d+)/);
+                                if (idMatch) {
+                                    this.user = {
+                                        username: this.form.username,
+                                        id: parseInt(idMatch[1])
+                                    };
+                                    this.loadBooks(); // 登录成功后立刻查书
+                                }
+                            }
+                        } else {
+                            alert(msg); // 失败提示
+                        }
+                    })
+                    .catch(err => alert("网络错误或服务器异常: " + err));
+            },
+
+            // 加载图书
+            loadBooks() {
+                // 复用 resetSearch 逻辑，查所有
+                axios.get(this.apiUrl + '/books')
+                    .then(res => { this.books = res.data; });
+            },
+
+            // 处理搜索
+            handleSearch() {
+                if (!this.searchQuery) {
+                    this.loadBooks(); // 如果没字，就查所有
+                    return;
+                }
+                // 调用刚才写的后端新接口
+                axios.get(`${this.apiUrl}/books/search?q=${this.searchQuery}`)
+                    .then(res => {
+                        this.books = res.data; // 更新表格数据
+                    });
+            },
+
+            // 重置搜索
+            resetSearch() {
+                this.searchQuery = ''; // 清空输入框
+                this.loadBooks();      // 查所有
+            },
+
+            // 借书
+            borrowBook(book) {
+                // 发送 PUT 请求，带上 userId
+                axios.put(`${this.apiUrl}/books/${book.isbn}/borrow?userId=${this.user.id}`)
+                    .then(res => {
+                        alert(res.data);
+                        this.loadBooks(); // 操作完刷新列表
+                    })
+                    .catch(err => alert("借阅失败: " + err));
+            },
+
+            // 还书
+            returnBook(book) {
+                axios.put(`${this.apiUrl}/books/${book.isbn}/return`)
+                    .then(res => {
+                        alert(res.data);
+                        this.loadBooks();
+                    });
+            },
+
+            // 退出
+            logout() {
+                this.user = null;
+                this.form = { username: '', password: '' };
+            }
+        }
+    }).mount('#app');
+</script>
+
+</body>
+</html>

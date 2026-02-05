@@ -1,0 +1,26 @@
+### 1. 测试注册 (注册一个叫 zhangsan 的用户)
+POST http://localhost:8080/register
+Content-Type: application/json
+
+{
+  "username": "zhangsan",
+  "password": "123"
+}
+
+### 2. 测试登录 (用刚才的账号登录)
+POST http://localhost:8080/login
+Content-Type: application/json
+
+{
+  "username": "zhangsan",
+  "password": "123"
+}
+
+### 3. 测试登录失败 (故意输错密码)
+POST http://localhost:8080/login
+Content-Type: application/json
+
+{
+  "username": "zhangsan",
+  "password": "wrongpassword"
+}
